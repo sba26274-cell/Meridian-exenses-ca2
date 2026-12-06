@@ -1,0 +1,122 @@
+name: Meridian Security Pipeline
+
+on:
+  push:
+    branches:
+      - main
+      - 'feature/**'
+
+  pull_request:
+    branches:
+      - main
+
+  schedule:
+    - cron: '0 8 * * 1'
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+
+  security-checks:
+
+    name: Automated Security Checks
+
+    runs-on: ubuntu-latest
+
+    timeout-minutes: 30
+
+    steps:
+
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Configure Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version-file: '.node-version'
+          cache: 'npm'
+
+      - name: Configure npm
+        run: npm install -g "npm@$(cat .npm-version)"
+
+      - name: Create evidence directory
+        run: mkdir -p ci-evidence
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Semgrep
+        run: |
+          pipx install "semgrep==$(cat .semgrep-version)"
+
+      - name: Install Gitleaks
+        run: |
+          go install "github.com/zricethezav/gitleaks/v8@$(cat .gitleaks-version)"
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: ESLint security scan
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          npx eslint server.js seed.js \
+            2>&1 | tee ci-evidence/eslint.txt
+
+      - name: Semgrep security scan
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          semgrep scan \
+            --config p/javascript \
+            --config p/owasp-top-ten \
+            --metrics=off \
+            --error server.js seed.js \
+            2>&1 | tee ci-evidence/semgrep.txt
+
+      - name: Software composition analysis
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          npm audit --audit-level=high --omit=dev \
+            2>&1 | tee ci-evidence/npm-audit.txt
+
+      - name: Supply-chain verification
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          npm audit signatures \
+            2>&1 | tee ci-evidence/npm-signatures.txt
+
+      - name: Gitleaks directory scan
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          gitleaks dir . --redact --verbose \
+            2>&1 | tee ci-evidence/gitleaks-directory.txt
+
+      - name: Gitleaks history scan
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          gitleaks git . --redact --verbose \
+            2>&1 | tee ci-evidence/gitleaks-history.txt
+
+      - name: Custom security tests
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          npm test \
+            2>&1 | tee ci-evidence/custom-security-tests.txt
+
+      - name: Upload security evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: meridian-security-evidence
+          path: ci-evidence/
+          retention-days: 30

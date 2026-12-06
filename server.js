@@ -19,7 +19,9 @@ const path = require('path');
 const Database = require('better-sqlite3');
 
 const app = express();
-const db = new Database(path.join(__dirname, 'expenses.db'));
+const db = new Database(
+  process.env.APP_DB || path.join(__dirname, 'expenses.db')
+);
 
 // const JWT_SECRET = 'meridian-dev-key';
 
@@ -133,9 +135,29 @@ const validPassword =
 app.get('/logout', (req, res) => { res.clearCookie('token'); res.redirect('/login'); });
 
 app.get('/claim/:id', (req, res) => {
-  const row = db.prepare('SELECT * FROM claims WHERE id = ?').get(req.params.id);
-  if (!row) return res.status(404).send('Not found');
-  res.render('claim', { c: row });
+
+  // Verify authentication
+  const u = currentUser(req);
+
+  if (!u) {
+    return res.redirect('/login');
+  }
+
+  // Retrieve the requested claim
+  const row = db.prepare(
+    'SELECT * FROM claims WHERE id = ?'
+  ).get(req.params.id);
+
+  if (!row) {
+    return res.status(404).send('Not found');
+  }
+
+  // Enforce claim ownership
+  if (row.user_id !== u.uid) {
+    return res.status(403).send('Forbidden');
+  }
+
+  return res.render('claim', { c: row });
 });
 
 app.post('/claim/new', (req, res) => {
@@ -275,8 +297,30 @@ app.post('/profile', (req, res) => {
 
 
 app.get('/admin/users', (req, res) => {
-  const rows = db.prepare('SELECT id, username, name, role FROM users').all();
-  res.render('admin', { users: rows });
+
+  // Verify authentication
+  const u = currentUser(req);
+
+  if (!u) {
+    return res.redirect('/login');
+  }
+
+  // Retrieve the user's current role
+  const account = db.prepare(
+    'SELECT role FROM users WHERE id = ?'
+  ).get(u.uid);
+
+  // Enforce administrator-only access
+  if (!account || account.role !== 'admin') {
+    return res.status(403).send('Forbidden');
+  }
+
+  // Retrieve user information
+  const rows = db.prepare(
+    'SELECT id, username, name, role FROM users'
+  ).all();
+
+  return res.render('admin', { users: rows });
 });
 
 app.get('/go', (req, res) => res.redirect(req.query.next || '/'));
@@ -284,6 +328,8 @@ app.get('/go', (req, res) => res.redirect(req.query.next || '/'));
 /* app.get('/debug/config', (req, res) =>
   res.json({ jwtSecret: JWT_SECRET, db: path.join(__dirname, 'expenses.db'), node: process.version }));
 */
-
+if (require.main === module ) {
 app.listen(3000, '127.0.0.1', () =>
   console.log('Meridian Expenses (vulnerable) on http://127.0.0.1:3000'));
+} 
+module.exports = app;

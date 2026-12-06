@@ -1,3 +1,22 @@
+node_modules/
+.env
+.env.*
+!.env.example
+
+*.db
+*.db-wal
+*.db-shm
+
+ci-evidence/
+coverage/
+
+
+
+
+
+
+
+
 # Logs
 logs
 *.log
@@ -155,3 +174,9 @@ vite.config.ts.timestamp-*
 .nx/cache
 .nx/workspace-data
 .nx/migrate-runs
+
+# Generated application files
+receipts/
+
+# IDE workspace files
+*.code-workspace
