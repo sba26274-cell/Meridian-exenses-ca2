@@ -150,12 +150,12 @@ app.get('/claim/:id', (req, res) => {
 
   if (!row) {
     return res.status(404).send('Not found');
- }
+  }
 
   // Enforce claim ownership
-  //if (row.user_id !== u.uid) {
-   // return res.status(403).send('Forbidden');
- // }
+  if (row.user_id !== u.uid) {
+    return res.status(403).send('Forbidden');
+  }
 
   return res.render('claim', { c: row });
 });
